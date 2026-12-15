@@ -20357,108 +20357,147 @@ var sf = [
   ],
   cf = [`صرفت`, `مصروف`, `دفعت`, `خرج`, `اشتريت`, `شريت`, `فاتوره`, `خسرت`],
   lf = [`دخل`, `قبضت`, `استلمت`, `كسبت`, `جالي`, `وصلني`, `مرتب`, `راتب`];
-function uf(e, wallets) {
-  let t = rf(e);
-  if (!t) return { kind: `unknown`, say: `مسمعتش حاجة، جرّب تاني` };
-  let wl = (wallets || [])
-      .map((w, i) => ({ w, i, pos: t.indexOf(rf(w.name || ``)) }))
-      .filter((x) => x.pos >= 0 && rf(x.w.name || ``))
-      .sort((a, b) => a.pos - b.pos),
-    wa = of(t);
-  if (wl.length >= 2 && /(حول|تحويل|انقل|نقل|حولت)/.test(t) && wa > 0)
+var AR_D = {
+    '٠': `0`, '١': `1`, '٢': `2`, '٣': `3`, '٤': `4`,
+    '٥': `5`, '٦': `6`, '٧': `7`, '٨': `8`, '٩': `9`,
+  },
+  AR_UNITS = {
+    صفر: 0, واحد: 1, واحده: 1, اتنين: 2, اثنين: 2, تنين: 2,
+    تلات: 3, تلاته: 3, تلاتة: 3, ثلاثة: 3, تلت: 3,
+    اربع: 4, اربعه: 4, اربعة: 4, خمس: 5, خمسه: 5, خمسة: 5,
+    ست: 6, سته: 6, ستة: 6, سبع: 7, سبعه: 7, سبعة: 7,
+    تمن: 8, تمانيه: 8, تمانية: 8, ثمانية: 8, تسع: 9, تسعه: 9, تسعة: 9,
+    عشر: 10, عشره: 10, عشرة: 10, حداشر: 11, احدعشر: 11, اتناشر: 12, اثناشر: 12,
+    تلتاشر: 13, تلاتاشر: 13, اربعتاشر: 14, خمستاشر: 15, ستاشر: 16,
+    سبعتاشر: 17, تمنتاشر: 18, تسعتاشر: 19,
+    عشرين: 20, تلاتين: 30, ثلاثين: 30, اربعين: 40, خمسين: 50, ستين: 60,
+    سبعين: 70, تمانين: 80, ثمانين: 80, تسعين: 90,
+    ميتين: 200, مايتين: 200, مئتين: 200, مئه: 100,
+    تلتمايه: 300, تلتماية: 300, تلاتمايه: 300, تلاتماية: 300,
+    ربعميه: 400, ربعمية: 400, اربعميه: 400, اربعمية: 400,
+    خمسميه: 500, خمسمية: 500, خمسمايه: 500, خمسماية: 500,
+    ستميه: 600, ستمية: 600, سعبميه: 700, سبعميه: 700, سبعمية: 700,
+    تمنميه: 800, تمنمية: 800, تسعميه: 900, تسعمية: 900,
+    الفين: 2000, ألفين: 2000, مليونين: 2e6,
+  },
+  AR_SCALE = {
+    مية: 100, ميه: 100, ماية: 100, مايه: 100, مائة: 100,
+    الف: 1e3, ألف: 1e3, الاف: 1e3, آلاف: 1e3, مليون: 1e6, مليونه: 1e6,
+  };
+function vNorm(s) {
+  return String(s || ``)
+    .replace(/[٠-٩]/g, (d) => AR_D[d])
+    .replace(/[إأآ]/g, `ا`)
+    .replace(/ى/g, `ي`)
+    .replace(/ة/g, `ه`)
+    .replace(/[ًٌٍَُِّْـ]/g, ``);
+}
+function vNumber(text) {
+  let s = ` ${vNorm(text).replace(/[,٬]/g, ``)} `,
+    m = s.match(/\d+(?:\.\d+)?/);
+  if (m) return Number(m[0]);
+  let words = s.split(/[^ء-يa-z0-9.]+/).filter(Boolean),
+    total = 0,
+    cur = 0,
+    seen = !1;
+  for (let w of words) {
+    if (w in AR_UNITS) {
+      let u = AR_UNITS[w];
+      cur = u >= 20 && cur && cur < 10 ? cur + u : cur + u;
+      seen = !0;
+    } else if (w in AR_SCALE) {
+      let sc = AR_SCALE[w];
+      sc >= 1e3 ? ((total += (cur || 1) * sc), (cur = 0)) : (cur = (cur || 1) * sc);
+      seen = !0;
+    }
+  }
+  return seen ? total + cur : 0;
+}
+var V_OUT = [
+    `خرج`, `طلعت`, `طلع`, `صرفت`, `صرف`, `دفعت`, `دفع`, `شيل`, `شلت`, `اشيل`,
+    `سحب`, `سحبت`, `اسحب`, `اتخصم`, `خصم`, `مصروف`, `مصاريف`, `خساره`, `خسارة`,
+    `اشتريت`, `شريت`, `دفعان`,
+  ],
+  V_IN = [
+    `دخل`, `دخلت`, `وارد`, `قبض`, `قبضت`, `جاني`, `جالي`, `استلمت`, `استلم`,
+    `ايراد`, `كسبت`, `ربح`, `حولولي`, `مرتب`, `راتب`, `حط`, `حطيت`, `ضيف`,
+    `اضف`, `اضفت`, `زود`, `زودت`, `ايداع`, `ودعت`,
+  ];
+function vDir(text) {
+  let s = vNorm(text),
+    so = 0,
+    si = 0;
+  for (let w of V_OUT) s.indexOf(w) > -1 && so++;
+  for (let w of V_IN) s.indexOf(w) > -1 && si++;
+  return si > so ? `income` : so > si ? `expense` : ``;
+}
+function walletsInOrder(text, wallets) {
+  let s = vNorm(text),
+    hits = [];
+  for (let w of wallets || []) {
+    let name = vNorm(w.name || ``),
+      idx = name ? s.indexOf(name) : -1;
+    if (idx < 0) {
+      let bare = name.replace(/^ال/, ``);
+      bare.length >= 3 && (idx = s.indexOf(bare));
+    }
+    if (idx < 0) {
+      let toks = name.split(/[^ء-يa-z0-9]+/).filter((t) => t.length >= 3);
+      for (let tk of toks) {
+        let j = s.indexOf(tk);
+        if (j > -1) {
+          idx = j;
+          break;
+        }
+      }
+    }
+    idx > -1 && hits.push({ w, idx });
+  }
+  return hits.sort((a, b) => a.idx - b.idx).map((h) => h.w);
+}
+function uf(text, wallets) {
+  let s = ` ${vNorm(text)} `,
+    amount = vNumber(text),
+    ws = walletsInOrder(text, wallets || []),
+    pages = [
+      { tab: `home`, re: /(الرئيسيه|الرئيسية|الرئيسه|الهوم|البدايه)/, label: `الرئيسية` },
+      { tab: `wallets`, re: /(المحافظ|محافظ|محفظه|الخزنه|خزنه)/, label: `المحافظ` },
+      { tab: `txs`, re: /(العمليات|عمليات|الحركات|المعاملات|السجل)/, label: `العمليات` },
+      { tab: `markets`, re: /(الاسواق|اسواق|السوق|الذهب|الدهب|الدولار|العملات)/, label: `الأسواق` },
+      { tab: `more`, re: /(المزيد|الاعدادات|اعدادات|الضبط)/, label: `المزيد` },
+    ];
+  if (/(افتح|روح|وريني|خدني|اذهب|انتقل|وديني|افتحلي)/.test(s))
+    for (let p of pages)
+      if (p.re.test(s)) return { kind: `nav`, tab: p.tab, say: `فاتح ${p.label}` };
+  if (/(حول|تحويل|انقل|نقل|حولت)/.test(s) && amount > 0)
     return {
       kind: `transfer`,
-      from: wl[0].w.id,
-      to: wl[1].w.id,
-      amount: wa,
-      say: `هنقل ${wa} من ${wl[0].w.name} لـ ${wl[1].w.name}`,
+      amount,
+      from: ws[0] ? ws[0].id : null,
+      to: ws[1] ? ws[1].id : null,
+      say: `حوّل ${amount}${ws[0] ? ` من ${ws[0].name}` : ``}${ws[1] ? ` لـ ${ws[1].name}` : ``}`,
     };
-  if (wl.length >= 1 && wa > 0 && /(حط|ضيف|اضف|اضفت|قبضت|استلمت|دخل|كسبت)/.test(t))
+  if (amount > 0) {
+    let dir = vDir(text) || `expense`,
+      cat = (sf.find((c) => c.words.some((w) => s.indexOf(vNorm(w)) > -1)) || {}).cat,
+      w0 = ws[0] || null;
     return {
       kind: `add`,
-      type: `income`,
-      amount: wa,
-      wallet: wl[0].w.id,
-      say: `هسجل دخل ${wa} على ${wl[0].w.name}`,
-    };
-  if (wl.length >= 1 && wa > 0 && /(شيل|اسحب|اطلع|اخصم|صرفت|دفعت|مصروف|خرج)/.test(t))
-    return {
-      kind: `add`,
-      type: `expense`,
-      amount: wa,
-      wallet: wl[0].w.id,
-      say: `هسجل مصروف ${wa} من ${wl[0].w.name}`,
-    };
-  if (/(محفظ|محافظ)/.test(t) && /(اضف|ضيف|اعمل|جديد|زود)/.test(t))
-    return {
-      kind: `add-wallet`,
-      name:
-        e
-          .replace(
-            /(اضف|ضيف|أضف|اعمل|جديد|زود|محفظه|محفظة|محافظ|لي|عليا|اسمها)/g,
-            ` `,
-          )
-          .replace(/\s+/g, ` `)
-          .trim() || void 0,
-      say: `هضيف محفظة جديدة`,
-    };
-  if (/(حول|تحويل|انقل)/.test(t) && /(محفظ|محافظ|بنك|كاش)/.test(t))
-    return { kind: `transfer`, say: `هنقل فلوس بين المحافظ` };
-  if (
-    /(عمليه جديده|عمليه جديد|عمليه|سجل|ضيف|اضف)/.test(t) &&
-    !/(محفظ|محافظ)/.test(t) &&
-    of(t) === void 0 &&
-    /(عمليه|مصروف جديد|دخل جديد|سجل)/.test(t)
-  )
-    return { kind: `add-open`, say: `افتحلك إضافة عملية` };
-  let n = [
-      { tab: `wallets`, re: /(محفظ|محافظ)/, label: `المحافظ` },
-      {
-        tab: `markets`,
-        re: /(سوق|اسواق|ذهب|دهب|دولار|يورو|عملات|اسعار)/,
-        label: `الأسواق`,
-      },
-      {
-        tab: `txs`,
-        re: /(عمليات|حركات|سجل|مصروفات|ايرادات)/,
-        label: `العمليات`,
-      },
-      {
-        tab: `reports`,
-        re: /(تقرير|تقارير|تحليل|رسوم|جراف|احصائيات)/,
-        label: `التقارير`,
-      },
-      {
-        tab: `more`,
-        re: /(مزيد|اعدادات|ضبط|اعداد|باسورد|كلمه السر|قفل|زكاه|اهداف|التزامات|ميزانيه|نسخه احتياطيه)/,
-        label: `المزيد`,
-      },
-      {
-        tab: `home`,
-        re: /(رئيسيه|الرئيسيه|البدايه|اول صفحه|الملخص)/,
-        label: `الرئيسية`,
-      },
-    ],
-    r = /(افتح|روح|وديني|خدني|انتقل|شوف|اعرض|الصفحه|عايز)/.test(t);
-  for (let e of n)
-    if (e.re.test(t) && (r || t.split(` `).length <= 3))
-      return { kind: `nav`, tab: e.tab, say: `فاتح ${e.label}` };
-  let i = lf.some((e) => t.includes(e)),
-    a = cf.some((e) => t.includes(e));
-  if (i || a) {
-    let e = of(t),
-      n = sf.find((e) => e.words.some((e) => t.includes(e))),
-      r = i && !a ? `income` : `expense`;
-    return {
-      kind: `add`,
-      type: r,
-      amount: e,
-      cat: n?.cat,
-      say: r === `income` ? `بسجل دخل جديد` : `بسجل مصروف جديد`,
+      type: dir,
+      amount,
+      cat: cat || (dir === `income` ? `salary` : `food`),
+      wallet: w0 ? w0.id : null,
+      say:
+        (dir === `income` ? `دخل ${amount}` : `مصروف ${amount}`) +
+        (w0 ? ` على ${w0.name}` : ``),
     };
   }
-  return { kind: `unknown`, say: `مش فاهم الأمر، قول مثلاً: افتح المحافظ` };
+  return {
+    kind: `unknown`,
+    say: `مش فاهم، جرّب: «صرفت خمسين جنيه أكل» أو «حوّل خمسماية من كاش للبنك»`,
+  };
 }
+
 var df = (e = 8) => {
   try {
     navigator.vibrate?.(e);
@@ -24545,11 +24584,11 @@ var zf = [
     { id: `more`, label: `المزيد`, icon: Z },
   ],
   Bf = [
-    `افتح المحافظ`,
-    `صرفت 50 أكل`,
-    `وريني الأسواق`,
-    `قبضت 3000 مرتب`,
-    `ضيف محفظة جديدة`,
+    `صرفت خمسين جنيه أكل`,
+    `قبضت تلات الاف مرتب`,
+    `حط مايتين في البنك`,
+    `اشيل مية من كاش`,
+    `حوّل خمسمية من كاش للبنك`,
   ];
 function Vf() {
   let [e, t] = (0, b.useState)(() => Gd()),
@@ -24566,6 +24605,7 @@ function Vf() {
       text: ``,
       msg: ``,
       error: ``,
+      pending: null,
     });
   ((0, b.useEffect)(() => {
     Kd(e);
@@ -24618,77 +24658,113 @@ function Vf() {
     x = (0, b.useCallback)(
       (txt) => {
         let c2 = uf(txt, e.wallets || []);
-        (_((n) => ({ ...n, listening: !1, text: txt, msg: c2.say })), y(c2.say));
-        let n = () => setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 900);
-        if (c2.kind === `transfer` && c2.from && c2.to && c2.from !== c2.to) {
-          let bal = qd(e, c2.from),
-            wn = (e.wallets.find((w) => w.id === c2.from) || {}).name || ``;
-          if (!(c2.amount > 0)) {
-            (_((v2) => ({ ...v2, msg: `قول المبلغ كام` })),
-              setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 1800));
-            return;
-          }
-          if (c2.amount > bal) {
-            let m2 = `الرصيد في ${wn} مش كفاية (${$(bal, e.settings.currency)})`;
-            (_((v2) => ({ ...v2, msg: m2 })),
-              y(m2),
-              setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 2800));
-            return;
-          }
-          t((st) => ({
-            ...st,
-            transfers: [
-              {
-                id: Ld(),
-                from: c2.from,
-                to: c2.to,
-                amount: c2.amount,
-                date: Rd(),
-                ts: Date.now(),
-              },
-              ...(st.transfers || []),
-            ],
-          }));
-          let tn = (e.wallets.find((w) => w.id === c2.to) || {}).name || ``,
-            m3 = `حوّلت ${$(c2.amount, e.settings.currency)} من ${wn} لـ ${tn}`;
-          (_((v2) => ({ ...v2, msg: m3 })),
-            y(m3),
-            setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 2000));
-          return;
-        }
-        if (c2.kind === `add-open`) {
-          (l(null),
-            d(null),
-            setTimeout(() => {
-              (s(!0), _((v2) => ({ ...v2, open: !1 })));
-            }, 700));
+        if (c2.kind === `unknown`) {
+          (_((v2) => ({
+            ...v2,
+            open: !0,
+            listening: !1,
+            text: txt,
+            msg: `مش فاهم الجملة دي`,
+            pending: null,
+          })),
+            y(`مش فاهم، جرّب تقول: صرفت خمسين جنيه أكل`));
           return;
         }
         if (c2.kind === `nav`) {
-          (a(c2.tab), n());
+          (a(c2.tab),
+            _((v2) => ({
+              ...v2,
+              listening: !1,
+              text: txt,
+              msg: c2.say,
+              pending: null,
+            })),
+            y(c2.say),
+            setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 1200));
           return;
         }
-        if (c2.kind === `add`) {
-          (d({
-            type: c2.type,
-            amount: c2.amount,
-            cat: c2.cat,
-            wallet: c2.wallet,
-          }),
-            l(null),
-            setTimeout(() => {
-              (s(!0), _((v2) => ({ ...v2, open: !1 })));
-            }, 700));
-          return;
-        }
-        if (c2.kind === `add-wallet`) {
-          (a(`wallets`), n());
-          return;
-        }
-        setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 1600);
+        let wn = c2.wallet
+            ? (e.wallets.find((w) => w.id === c2.wallet) || {}).name
+            : null,
+          fn = c2.from ? (e.wallets.find((w) => w.id === c2.from) || {}).name : null,
+          tn = c2.to ? (e.wallets.find((w) => w.id === c2.to) || {}).name : null;
+        (_((v2) => ({
+          ...v2,
+          open: !0,
+          listening: !1,
+          text: txt,
+          msg: `فهمت كده`,
+          pending: { ...c2, walletName: wn, fromName: fn, toName: tn },
+        })),
+          y(`فهمت كده`));
       },
       [e],
-    );
+    ),
+    vGo = (0, b.useCallback)(() => {
+      let p = g.pending;
+      if (!p) return;
+      if (p.kind === `add`) {
+        let wid = p.wallet || (e.wallets[0] || {}).id;
+        if (!wid) return;
+        t((st) => ({
+          ...st,
+          txs: [
+            {
+              id: Ld(),
+              type: p.type,
+              amount: p.amount,
+              cat: p.cat,
+              wallet: wid,
+              date: Rd(),
+              ts: Date.now(),
+            },
+            ...st.txs,
+          ],
+        }));
+        let nm = p.walletName || (e.wallets[0] || {}).name || ``,
+          m2 =
+            (p.type === `income` ? `اتسجل دخل ` : `اتسجل مصروف `) +
+            `${$(p.amount, e.settings.currency)} ` +
+            (p.type === `income` ? `على ` : `من `) +
+            nm;
+        (_((v2) => ({ ...v2, pending: null, msg: m2 })),
+          y(m2),
+          setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 1700));
+        return;
+      }
+      if (p.kind === `transfer`) {
+        if (!p.from || !p.to || p.from === p.to) {
+          let m4 = `محتاج أعرف من أنهي محفظة لأنهي محفظة`;
+          (_((v2) => ({ ...v2, msg: m4 })), y(m4));
+          return;
+        }
+        let bal = qd(e, p.from);
+        if (p.amount > bal) {
+          let m5 = `المتاح في ${p.fromName || `المحفظة`} ${$(bal, e.settings.currency)} — المبلغ أكبر`;
+          (_((v2) => ({ ...v2, msg: m5 })), y(m5));
+          return;
+        }
+        t((st) => ({
+          ...st,
+          transfers: [
+            {
+              id: Ld(),
+              from: p.from,
+              to: p.to,
+              amount: p.amount,
+              date: Rd(),
+              ts: Date.now(),
+            },
+            ...(st.transfers || []),
+          ],
+        }));
+        let m6 = `اتحول ${$(p.amount, e.settings.currency)} من ${p.fromName || ``} لـ ${p.toName || ``}`;
+        (_((v2) => ({ ...v2, pending: null, msg: m6 })),
+          y(m6),
+          setTimeout(() => _((v2) => ({ ...v2, open: !1 })), 1800));
+        return;
+      }
+    }, [g.pending, e]);
   (0, b.useEffect)(() => {
     let e = window;
     return (
@@ -24711,7 +24787,7 @@ function Vf() {
     );
   }, [x]);
   let S = () => {
-      _({ open: !0, listening: !0, text: ``, msg: ``, error: `` });
+      _({ open: !0, listening: !0, text: ``, msg: ``, error: ``, pending: null });
       let e = window.MasareefNative;
       if (e?.startVoice)
         try {
@@ -24939,8 +25015,25 @@ function Vf() {
             }),
             (0, B.jsx)(Hf, {
               voice: g,
-              onClose: () => _((e) => ({ ...e, open: !1, listening: !1 })),
+              currency: e.settings.currency,
+              onClose: () =>
+                _((x2) => ({ ...x2, open: !1, listening: !1, pending: null })),
               onRetry: S,
+              onConfirm: vGo,
+              onManual: () => {
+                let p = g.pending;
+                (_((x2) => ({ ...x2, open: !1, pending: null })),
+                  p &&
+                    p.kind === `add` &&
+                    (l(null),
+                    d({
+                      type: p.type,
+                      amount: p.amount,
+                      cat: p.cat,
+                      wallet: p.wallet,
+                    }),
+                    s(!0)));
+              },
             }),
             (0, B.jsx)(Rf, {
               open: o,
@@ -24972,7 +25065,28 @@ function Vf() {
         },
       });
 }
-function Hf({ voice: e, onClose: t, onRetry: n }) {
+function Hf({ voice: e, onClose: t, onRetry: n, onConfirm: oc, onManual: om, currency: cur }) {
+  let p = e.pending || null,
+    row = (k, v) =>
+      (0, B.jsxs)(
+        `div`,
+        {
+          className: `flex items-center justify-between gap-2 border-b py-2 text-[13px]`,
+          style: { borderColor: `var(--line)` },
+          children: [
+            (0, B.jsx)(`span`, { style: { color: `var(--text-soft)` }, children: k }),
+            (0, B.jsx)(`span`, { className: `font-extrabold`, children: v }),
+          ],
+        },
+        k,
+      ),
+    canGo =
+      !!p &&
+      (p.kind === `add`
+        ? p.amount > 0
+        : p.kind === `transfer`
+          ? p.amount > 0 && !!p.from && !!p.to && p.from !== p.to
+          : !1);
   return (0, B.jsx)(Ic, {
     children:
       e.open &&
@@ -24990,73 +25104,132 @@ function Hf({ voice: e, onClose: t, onRetry: n }) {
           initial: { scale: 0.92, y: 16 },
           animate: { scale: 1, y: 0 },
           exit: { scale: 0.95, opacity: 0 },
-          onClick: (e) => e.stopPropagation(),
-          className: `w-full max-w-[380px] rounded-[28px] p-6 text-center`,
+          onClick: (e2) => e2.stopPropagation(),
+          className: `w-full max-w-[380px] rounded-[28px] p-5 text-center`,
           style: { background: `var(--card)` },
           children: [
-            (0, B.jsx)(`div`, {
-              className: `mx-auto flex justify-end`,
-              children: (0, B.jsx)(`button`, {
-                onClick: t,
-                className: `grid h-8 w-8 place-items-center rounded-xl`,
-                style: { background: `var(--card-2)` },
-                children: (0, B.jsx)(Fd, { size: 16 }),
-              }),
+            (0, B.jsxs)(`div`, {
+              className: `flex items-center justify-between`,
+              children: [
+                (0, B.jsx)(`span`, {
+                  className: `text-[15px] font-extrabold`,
+                  children: p ? `فهمت كده` : e.listening ? `اتفضل اتكلم...` : `الصوت`,
+                }),
+                (0, B.jsx)(`button`, {
+                  onClick: t,
+                  "aria-label": `إغلاق`,
+                  className: `grid h-8 w-8 place-items-center rounded-xl`,
+                  style: { background: `var(--card-2)` },
+                  children: (0, B.jsx)(Fd, { size: 16 }),
+                }),
+              ],
             }),
-            (0, B.jsx)(J.div, {
-              animate: e.listening ? { scale: [1, 1.12, 1] } : { scale: 1 },
-              transition: { repeat: e.listening ? 1 / 0 : 0, duration: 1.2 },
-              className: `mx-auto mt-1 grid h-24 w-24 place-items-center rounded-full text-white`,
-              style: {
-                background: `linear-gradient(140deg,#2ec592,#067a5b)`,
-                boxShadow: `0 12px 30px rgba(6,122,91,.35)`,
-              },
-              children: (0, B.jsx)(md, { size: 40, strokeWidth: 2.1 }),
-            }),
-            (0, B.jsx)(`p`, {
-              className: `mt-4 text-[16px] font-extrabold`,
-              children: e.listening
-                ? `اتفضل اتكلم...`
-                : e.msg || e.error || `سمعتك`,
-            }),
-            (0, B.jsx)(`p`, {
-              className: `mt-1 min-h-[22px] text-[13px]`,
-              style: { color: `var(--text-soft)` },
-              children: e.text || (e.listening ? `قول مثلاً: افتح المحافظ` : ``),
-            }),
-            !e.listening &&
-              (e.error || e.msg === `مش فاهم الأمر، قول مثلاً: افتح المحافظ`) &&
-              (0, B.jsx)(`button`, {
-                onClick: n,
-                className: `press mt-4 rounded-full px-5 py-2.5 text-[13px] font-bold`,
+            !p &&
+              (0, B.jsx)(J.div, {
+                animate: e.listening ? { scale: [1, 1.1, 1] } : { scale: 1 },
+                transition: { repeat: e.listening ? 1 / 0 : 0, duration: 1.2 },
+                className: `mx-auto mt-3 grid h-20 w-20 place-items-center rounded-full text-white`,
                 style: {
-                  background: `var(--brand-soft)`,
-                  color: `var(--brand)`,
+                  background: `linear-gradient(140deg,#2ec592,#067a5b)`,
+                  boxShadow: `0 12px 30px rgba(6,122,91,.35)`,
                 },
-                children: `جرّب تاني 🎤`,
+                children: (0, B.jsx)(md, { size: 34, strokeWidth: 2.1 }),
               }),
-            (0, B.jsx)(`div`, {
-              className: `mt-4 flex flex-wrap justify-center gap-1.5`,
-              children: Bf.map((e) =>
-                (0, B.jsx)(
-                  `span`,
-                  {
-                    className: `rounded-full px-2.5 py-1 text-[11px]`,
-                    style: {
-                      background: `var(--card-2)`,
-                      color: `var(--text-soft)`,
-                    },
-                    children: e,
-                  },
-                  e,
-                ),
-              ),
+            (0, B.jsx)(`p`, {
+              className: `mt-3 text-[14px] font-extrabold`,
+              style: p ? { color: `var(--text)` } : {},
+              children: p
+                ? `قولّي صح كده؟`
+                : e.listening
+                  ? `بسمعك… اتكلم عادي`
+                  : e.msg || e.error || `سمعتك`,
             }),
+            (0, B.jsx)(`p`, {
+              className: `mt-1 min-h-[20px] text-[12.5px]`,
+              style: { color: `var(--text-soft)` },
+              children: p
+                ? `«${e.text || ``}»`
+                : e.text ||
+                  (e.listening ? `مثال: «صرفت خمسين جنيه أكل»` : ``),
+            }),
+            p &&
+              (0, B.jsxs)(`div`, {
+                className: `mt-2 text-right`,
+                children: [
+                  p.kind === `add` &&
+                    row(`النوع`, p.type === `income` ? `فلوس دخلت` : `فلوس طلعت`),
+                  p.kind === `transfer` && row(`تحويل`, `من محفظة لمحفظة`),
+                  row(`المبلغ`, p.amount ? $(p.amount, cur) : `مش واضح`),
+                  p.kind === `add` &&
+                    row(`المحفظة`, p.walletName || `الأولى (تلقائي)`),
+                  p.kind === `transfer` && row(`من`, p.fromName || `مش واضحة`),
+                  p.kind === `transfer` && row(`إلى`, p.toName || `مش واضحة`),
+                ],
+              }),
+            p &&
+              canGo &&
+              (0, B.jsx)(`button`, {
+                onClick: oc,
+                className: `press mt-4 w-full rounded-2xl py-3 text-[14px] font-bold text-white`,
+                style: {
+                  background: `linear-gradient(140deg,#2ec592,#067a5b)`,
+                },
+                children:
+                  p.kind === `transfer` ? `حوّل المبلغ` : `سجّل الحركة`,
+              }),
+            p &&
+              !canGo &&
+              (0, B.jsx)(`p`, {
+                className: `mt-3 text-[12px] font-bold`,
+                style: { color: `var(--danger)` },
+                children: `محتاج أعرف المبلغ والمحفظة — جرّب تاني أو سجّلها بإيدك`,
+              }),
+            (0, B.jsxs)(`div`, {
+              className: `mt-3 flex gap-2`,
+              children: [
+                (0, B.jsxs)(`button`, {
+                  onClick: n,
+                  className: `press flex-1 rounded-xl py-2.5 text-[12.5px] font-bold`,
+                  style: {
+                    background: `var(--brand-soft)`,
+                    color: `var(--brand)`,
+                  },
+                  children: [`جرّب تاني 🎤`],
+                }),
+                p &&
+                  p.kind === `add` &&
+                  (0, B.jsx)(`button`, {
+                    onClick: om,
+                    className: `press flex-1 rounded-xl py-2.5 text-[12.5px] font-bold`,
+                    style: { background: `var(--card-2)`, color: `var(--text)` },
+                    children: `سجّلها بإيدي`,
+                  }),
+              ],
+            }),
+            !p &&
+              (0, B.jsx)(`div`, {
+                className: `mt-3 flex flex-wrap justify-center gap-1.5`,
+                children: Bf.map((x2) =>
+                  (0, B.jsx)(
+                    `span`,
+                    {
+                      className: `rounded-full px-2.5 py-1 text-[10.5px]`,
+                      style: {
+                        background: `var(--card-2)`,
+                        color: `var(--text-soft)`,
+                      },
+                      children: x2,
+                    },
+                    x2,
+                  ),
+                ),
+              }),
           ],
         }),
       }),
   });
 }
+
 function Uf({ state: e, onToggleHide: t, onVoice: n }) {
   let r = new Date().getHours(),
     i = r < 12 ? `صباح الخير` : r < 18 ? `نهارك سعيد` : `مساء الخير`,
